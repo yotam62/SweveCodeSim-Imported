@@ -9,6 +9,7 @@ import org.wpilib.math.util.Nat;
 import org.wpilib.math.numbers.N1;
 import org.wpilib.math.numbers.N2;
 import org.wpilib.math.numbers.N4;
+import org.wpilib.math.system.DCMotor;
 import org.wpilib.math.system.NumericalIntegration;
 
 
@@ -28,8 +29,11 @@ public class ArmSim implements ArmIO {
     private double appliedShoulderVoltage = 0.0;
     private double appliedElbowVoltage = 0.0;
 
-    private final ArmCurrentLimiter shoulderLimiter = new ArmCurrentLimiter(ArmConstants.shoulderMotor);
-    private final ArmCurrentLimiter elbowLimiter = new ArmCurrentLimiter(ArmConstants.elbowMotor);
+    // Seconds spent above the regular current limit, and seconds back under it since
+    private double shoulderBurstTimer = 0.0;
+    private double shoulderRecoveryTimer = 0.0;
+    private double elbowBurstTimer = 0.0;
+    private double elbowRecoveryTimer = 0.0;
 
 
 
@@ -40,8 +44,8 @@ public class ArmSim implements ArmIO {
             SimState state = previousState;
             for (int i = 0; i < substeps; i++) {
                 // The velocity changes every substep, so the voltage that fits the current limit does too
-                appliedShoulderVoltage = shoulderLimiter.limitVoltage(requestedShoulderVoltage, state.shoulderVelocity());
-                appliedElbowVoltage = elbowLimiter.limitVoltage(requestedElbowVoltage, state.elbowVelocity());
+                appliedShoulderVoltage = limitVoltage(ArmConstants.shoulderMotor, requestedShoulderVoltage, state.shoulderVelocity(), shoulderBurstTimer);
+                appliedElbowVoltage = limitVoltage(ArmConstants.elbowMotor, requestedElbowVoltage, state.elbowVelocity(), elbowBurstTimer);
                 Matrix<N2, N1> u = VecBuilder.fill(appliedShoulderVoltage, appliedElbowVoltage);
 
                 Matrix<N4, N1> x = VecBuilder.fill(
@@ -82,8 +86,7 @@ public class ArmSim implements ArmIO {
 
     @Override
     public void updateInputs(ArmIOinputs inputs) {
-        shoulderLimiter.update(requestedShoulderVoltage, currentState.shoulderVelocity(), ArmConstants.dt);
-        elbowLimiter.update(requestedElbowVoltage, currentState.elbowVelocity(), ArmConstants.dt);
+        updateBurstTimers();
         currentState = getNextState(currentState);
         inputs.elbowAngle = currentState.elbowAngle();
         inputs.elbowVelocity = currentState.elbowVelocity();
@@ -91,8 +94,8 @@ public class ArmSim implements ArmIO {
         inputs.shoulderVelocity = currentState.shoulderVelocity();
         inputs.elbowAppliedVoltage = appliedElbowVoltage;
         inputs.shoulderAppliedVoltage = appliedShoulderVoltage;
-        inputs.shoulderAppliedAmps = shoulderLimiter.getSupplyCurrent(appliedShoulderVoltage, currentState.shoulderVelocity());
-        inputs.elbowAppliedAmps = elbowLimiter.getSupplyCurrent(appliedElbowVoltage, currentState.elbowVelocity());
+        inputs.shoulderAppliedAmps = getSupplyCurrent(ArmConstants.shoulderMotor, appliedShoulderVoltage, currentState.shoulderVelocity());
+        inputs.elbowAppliedAmps = getSupplyCurrent(ArmConstants.elbowMotor, appliedElbowVoltage, currentState.elbowVelocity());
 
     }
 
@@ -100,6 +103,45 @@ public class ArmSim implements ArmIO {
     public void setVoltage(double shoulderVoltage, double elbowVoltage) {
         requestedShoulderVoltage = Math.max(Math.min(12, shoulderVoltage), -12);
         requestedElbowVoltage = Math.max(Math.min(12, elbowVoltage), -12);
+    }
+
+    // Negative means the motor is sending current back to the battery
+    private static double getSupplyCurrent(DCMotor motor, double volts, double velocity) {
+        return motor.getCurrent(velocity, volts) * volts / motor.nominalVoltage;
+    }
+
+    // Returns the closest voltage to the requested one that stays within the current limit
+    private static double limitVoltage(DCMotor motor, double volts, double velocity, double burstTimer) {
+        // The small margin keeps rounding in the added-up times from ending the burst early
+        double limit = burstTimer > ArmConstants.burstTime + 1e-6
+            ? ArmConstants.regularSupplyCurrentLimit
+            : ArmConstants.burstSupplyCurrentLimit;
+
+        // supply current = volts * (volts - backEMF) / (R * nominalVoltage), solved for volts at the limit
+        double backEMF = velocity / motor.Kv;
+        double root = Math.sqrt(backEMF * backEMF + 4 * motor.nominalVoltage * motor.R * limit);
+        return Math.max((backEMF - root) / 2, Math.min((backEMF + root) / 2, volts));
+    }
+
+    // Uses the requested voltage, so a joint only recovers once it stops asking for high current
+    private void updateBurstTimers() {
+        if (getSupplyCurrent(ArmConstants.shoulderMotor, requestedShoulderVoltage, currentState.shoulderVelocity())
+                > ArmConstants.regularSupplyCurrentLimit) {
+            shoulderBurstTimer += ArmConstants.dt;
+            shoulderRecoveryTimer = 0;
+        } else {
+            shoulderRecoveryTimer += ArmConstants.dt;
+            if (shoulderRecoveryTimer >= ArmConstants.burstRecoveryTime) shoulderBurstTimer = 0;
+        }
+
+        if (getSupplyCurrent(ArmConstants.elbowMotor, requestedElbowVoltage, currentState.elbowVelocity())
+                > ArmConstants.regularSupplyCurrentLimit) {
+            elbowBurstTimer += ArmConstants.dt;
+            elbowRecoveryTimer = 0;
+        } else {
+            elbowRecoveryTimer += ArmConstants.dt;
+            if (elbowRecoveryTimer >= ArmConstants.burstRecoveryTime) elbowBurstTimer = 0;
+        }
     }
 
 }

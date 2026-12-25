@@ -9,55 +9,50 @@ import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
-class ArmCurrentLimiterTest {
+class ArmSimCurrentLimitTest {
 
     private static final double dt = ArmConstants.dt;
     private static final double burst = ArmConstants.burstSupplyCurrentLimit;
     private static final double regular = ArmConstants.regularSupplyCurrentLimit;
 
-    private final ArmCurrentLimiter limiter = new ArmCurrentLimiter(ArmConstants.shoulderMotor);
-
-    private void run(double volts, double seconds) {
+    /** Full voltage that flips every loop, so the arm barely moves and always asks for high current. */
+    private static double[] runFullPower(ArmSim sim, ArmIO.ArmIOinputs inputs, double seconds) {
+        double[] peak = new double[2];
         for (int i = 0; i < Math.round(seconds / dt); i++) {
-            limiter.update(volts, 0, dt);
+            double volts = i % 2 == 0 ? 12 : -12;
+            sim.setVoltage(volts, volts);
+            sim.updateInputs(inputs);
+            peak[0] = Math.max(peak[0], inputs.shoulderAppliedAmps);
+            peak[1] = Math.max(peak[1], inputs.elbowAppliedAmps);
+        }
+        return peak;
+    }
+
+    private static void rest(ArmSim sim, ArmIO.ArmIOinputs inputs, double seconds) {
+        sim.setVoltage(0, 0);
+        for (int i = 0; i < Math.round(seconds / dt); i++) {
+            sim.updateInputs(inputs);
         }
     }
 
-    @Test
-    void neverExceedsBurstLimit() {
-        for (double velocity = -10; velocity <= 10; velocity += 0.5) {
-            for (double volts = -12; volts <= 12; volts += 0.5) {
-                double limited = limiter.limitVoltage(volts, velocity);
-                assertTrue(limiter.getSupplyCurrent(limited, velocity) <= burst + 1e-6);
-            }
-        }
+    private static void assertBurst(double[] peak) {
+        for (double amps : peak) assertTrue(amps > regular + 5 && amps <= burst + 0.5, "amps: " + amps);
+    }
+
+    private static void assertRegular(double[] peak) {
+        for (double amps : peak) assertTrue(amps > 0 && amps <= regular + 0.5, "amps: " + amps);
     }
 
     @Test
-    void limitsBothDirectionsAndLeavesSmallVoltagesAlone() {
-        assertEquals(burst, limiter.getSupplyCurrent(limiter.limitVoltage(12, 0), 0), 1e-6);
-        assertEquals(burst, limiter.getSupplyCurrent(limiter.limitVoltage(-12, 0), 0), 1e-6);
-        assertTrue(limiter.limitVoltage(-12, 0) < 0);
-        assertEquals(1, limiter.limitVoltage(1, 0), 1e-9);
-    }
-
-    @Test
-    void dropsToRegularLimitAfterBurstTime() {
-        run(12, ArmConstants.burstTime);
-        assertEquals(burst, limiter.getActiveLimit());
-        run(12, dt);
-        assertEquals(regular, limiter.getActiveLimit());
-        assertEquals(regular, limiter.getSupplyCurrent(limiter.limitVoltage(12, 0), 0), 1e-6);
-    }
-
-    @Test
-    void onlyFullRecoveryAllowsAnotherBurst() {
-        run(12, ArmConstants.burstTime + dt);
-        run(0, ArmConstants.burstRecoveryTime / 2);
-        run(12, dt);
-        assertEquals(regular, limiter.getActiveLimit());
-        run(0, ArmConstants.burstRecoveryTime);
-        assertEquals(burst, limiter.getActiveLimit());
+    void dropsToRegularLimitAfterBurstAndNeedsFullRecovery() {
+        ArmSim sim = new ArmSim();
+        ArmIO.ArmIOinputs inputs = new ArmIO.ArmIOinputs();
+        assertBurst(runFullPower(sim, inputs, ArmConstants.burstTime));
+        assertRegular(runFullPower(sim, inputs, 2));
+        rest(sim, inputs, ArmConstants.burstRecoveryTime / 2);
+        assertRegular(runFullPower(sim, inputs, 0.1));
+        rest(sim, inputs, ArmConstants.burstRecoveryTime + dt);
+        assertBurst(runFullPower(sim, inputs, 0.1));
     }
 
     /** Runs one loop the way the arm commands do. */
