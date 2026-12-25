@@ -23,8 +23,13 @@ public class ArmSim implements ArmIO {
 
     
     private SimState currentState = new SimState(Constants.ArmConstants.shoulderStartingAngle, Constants.ArmConstants.elbowStartingAngle, 0, 0); // or whatever your real start angles are
+    private double requestedShoulderVoltage = 0.0;
+    private double requestedElbowVoltage = 0.0;
     private double appliedShoulderVoltage = 0.0;
     private double appliedElbowVoltage = 0.0;
+
+    private final ArmCurrentLimiter shoulderLimiter = new ArmCurrentLimiter(ArmConstants.shoulderMotor);
+    private final ArmCurrentLimiter elbowLimiter = new ArmCurrentLimiter(ArmConstants.elbowMotor);
 
 
 
@@ -33,9 +38,12 @@ public class ArmSim implements ArmIO {
             final double subDt = 0.020 / substeps;
 
             SimState state = previousState;
-            Matrix<N2, N1> u = VecBuilder.fill(appliedShoulderVoltage, appliedElbowVoltage);
-
             for (int i = 0; i < substeps; i++) {
+                // The velocity changes every substep, so the voltage that fits the current limit does too
+                appliedShoulderVoltage = shoulderLimiter.limitVoltage(requestedShoulderVoltage, state.shoulderVelocity());
+                appliedElbowVoltage = elbowLimiter.limitVoltage(requestedElbowVoltage, state.elbowVelocity());
+                Matrix<N2, N1> u = VecBuilder.fill(appliedShoulderVoltage, appliedElbowVoltage);
+
                 Matrix<N4, N1> x = VecBuilder.fill(
                     state.shoulderAngle(), state.elbowAngle(),
                     state.shoulderVelocity(), state.elbowVelocity());
@@ -74,6 +82,8 @@ public class ArmSim implements ArmIO {
 
     @Override
     public void updateInputs(ArmIOinputs inputs) {
+        shoulderLimiter.update(requestedShoulderVoltage, currentState.shoulderVelocity(), ArmConstants.dt);
+        elbowLimiter.update(requestedElbowVoltage, currentState.elbowVelocity(), ArmConstants.dt);
         currentState = getNextState(currentState);
         inputs.elbowAngle = currentState.elbowAngle();
         inputs.elbowVelocity = currentState.elbowVelocity();
@@ -81,16 +91,15 @@ public class ArmSim implements ArmIO {
         inputs.shoulderVelocity = currentState.shoulderVelocity();
         inputs.elbowAppliedVoltage = appliedElbowVoltage;
         inputs.shoulderAppliedVoltage = appliedShoulderVoltage;
-        inputs.shoulderAppliedVoltage = appliedShoulderVoltage;
-        inputs.elbowAppliedVoltage = appliedElbowVoltage;
-        
+        inputs.shoulderAppliedAmps = shoulderLimiter.getSupplyCurrent(appliedShoulderVoltage, currentState.shoulderVelocity());
+        inputs.elbowAppliedAmps = elbowLimiter.getSupplyCurrent(appliedElbowVoltage, currentState.elbowVelocity());
 
     }
 
     @Override
     public void setVoltage(double shoulderVoltage, double elbowVoltage) {
-        appliedShoulderVoltage = Math.max(Math.min(12, shoulderVoltage), -12);
-        appliedElbowVoltage = Math.max(Math.min(12, elbowVoltage), -12);
+        requestedShoulderVoltage = Math.max(Math.min(12, shoulderVoltage), -12);
+        requestedElbowVoltage = Math.max(Math.min(12, elbowVoltage), -12);
     }
 
 }

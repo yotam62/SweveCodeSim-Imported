@@ -57,6 +57,8 @@ public class ArmSubsystem extends SubsystemBase {
         Logger.recordOutput("elbowVelocity", inputs.elbowVelocity);
         Logger.recordOutput("shoulderAppliedVoltage", inputs.shoulderAppliedVoltage);
         Logger.recordOutput("elbowAppliedVoltage", inputs.elbowAppliedVoltage);
+        Logger.recordOutput("shoulderAppliedAmps", inputs.shoulderAppliedAmps);
+        Logger.recordOutput("elbowAppliedAmps", inputs.elbowAppliedAmps);
 
 
         Telemetry.log("elbowangle", inputs.elbowAngle);

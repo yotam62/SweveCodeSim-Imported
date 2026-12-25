@@ -9,11 +9,11 @@ public interface ArmIO {
         public double shoulderAngle;
         public double shoulderVelocity;
         public double shoulderAppliedVoltage;
-        public double shoulderAppliedAmps;
+        public double shoulderAppliedAmps; // supply current
         public double elbowAngle;
         public double elbowVelocity;    
         public double elbowAppliedVoltage;
-        public double elbowAppliedAmps;
+        public double elbowAppliedAmps; // supply current
 
     }
     

@@ -169,7 +169,7 @@ public final class Constants {
     public static final double elbowMOI = 0.2807;// moment of inertia
 
     // Motor and gearbox constants
-    public static final double shoulderGearRatio = 20; // gear ratio
+    public static final double shoulderGearRatio = 40; // gear ratio, keeps cruising under the regular current limit
     public static final int shoulderMotorID = 0; // motor ID
     public static final double elbowGearRatio = 15; // gear ratio
     public static final int elbowMotorID = 1; // motor ID
@@ -187,7 +187,7 @@ public final class Constants {
 
     public static final LoggedTunableNumber shoulderAngleKP = new LoggedTunableNumber("Arm/Shoulder/Angle/KP", 0);
     public static final double shoulderAngleKI = 0; 
-    public static final LoggedTunableNumber shoulderAngleKD = new LoggedTunableNumber("Arm/Shoulder/Angle/KD", 2);  
+    public static final LoggedTunableNumber shoulderAngleKD = new LoggedTunableNumber("Arm/Shoulder/Angle/KD", 1);  
 
     public static final LoggedTunableNumber shoulderVelocityKP = new LoggedTunableNumber("Arm/Shoulder/Velocity/KP", 0);
     public static final double shoulderVelocityKI = 0;
@@ -201,7 +201,12 @@ public final class Constants {
     public static final double elbowVelocityKI = 0;
     public static final LoggedTunableNumber elbowVelocityKD = new LoggedTunableNumber("Arm/Elbow/Velocity/KD", 0);
 
-    //TODO: add current limits
+    // Supply current limits, per motor
+    public static final double regularSupplyCurrentLimit = 35; // amps, allowed all the time
+    public static final double burstSupplyCurrentLimit = 60; // amps, never exceeded
+    public static final double burstTime = 2.5; // seconds allowed above the regular limit
+    public static final double burstRecoveryTime = 1.0; // seconds at or below the regular limit before another burst
+
     public static final double shoulderMaxVelocity = 2.5; //rad/sec
     public static final double shoulderMaxAcceleration = 6; //rad/sec^2
 
